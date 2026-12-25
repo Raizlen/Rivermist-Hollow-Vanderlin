@@ -18,7 +18,8 @@
  * * falloff_distance - Distance at which falloff_exponent begins. Sound is at peak volume (in regards to falloff_exponent) aslong as it is in this range.
  * * excluded_listeners - Mobs that do not hear this sound.
  */
-/proc/playsound(atom/source, soundin, vol as num, vary, extrarange as num, falloff_exponent = SOUND_FALLOFF_EXPONENT, frequency = null, channel, pressure_affected = FALSE, ignore_walls = TRUE, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, soundping = FALSE, repeat, list/excluded_listeners)
+
+/proc/playsound(atom/source, soundin, vol as num, vary, extrarange as num, falloff_exponent = SOUND_FALLOFF_EXPONENT, frequency = null, channel, pressure_affected = FALSE, ignore_walls = TRUE, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, soundping = FALSE, repeat, list/excluded_listeners, acoustic_profile)
 	if(isarea(source))
 		CRASH("playsound(): source is an area")
 	if(length(GLOB.sense_relay_mobs) && (source in GLOB.sense_relay_mobs))
@@ -28,6 +29,23 @@
 	var/turf/turf_source = get_turf(source)
 	if(!turf_source)
 		return
+
+	var/static/datum/acoustic_system/acoustic_system = new
+
+	var/datum/acoustic_event_profile/resolved_acoustic_profile
+	resolved_acoustic_profile = acoustic_system.resolve_event_profile(acoustic_profile)
+
+// Full-propagation events remain on the native dispatcher until M2.
+// Do not silently pretend they have graph propagation.
+	if(resolved_acoustic_profile && resolved_acoustic_profile.use_full_propagation)
+		resolved_acoustic_profile = null
+
+	var/datum/acoustic_room_profile/source_room_profile
+	var/acoustic_room_gain = 1
+
+	if(resolved_acoustic_profile)
+		source_room_profile = acoustic_system.get_room_profile(turf_source)
+		acoustic_room_gain = acoustic_system.get_direct_room_gain(turf_source, resolved_acoustic_profile)
 
 	if(vol < SOUND_AUDIBLE_VOLUME_MIN) // never let sound go below SOUND_AUDIBLE_VOLUME_MIN or bad things will happen
 		return
@@ -99,7 +117,7 @@
 	for(var/mob/listening_mob in listeners)//had nulls sneak in here, hence the typecheck
 		if(excluded_listeners && (listening_mob in excluded_listeners))
 			continue
-		listening_mob.playsound_local(turf_source, soundin, vol, vary, frequency, falloff_exponent, channel, pressure_affected, S, max_distance = maxdistance, falloff_distance = falloff_distance, repeat = repeat)
+		listening_mob.playsound_local(turf_source, soundin, vol, vary, frequency, falloff_exponent, channel, pressure_affected, S, max_distance = maxdistance, falloff_distance = falloff_distance, repeat = repeat, acoustic_room = source_room_profile, acoustic_room_gain = acoustic_room_gain)
 
 	return listeners
 
@@ -112,7 +130,8 @@
 	flick_overlay(I, GLOB.clients, 6)
 
 
-/mob/proc/playsound_local(atom/turf_source, soundin, vol as num, vary, frequency, falloff_exponent = SOUND_FALLOFF_EXPONENT, channel, pressure_affected = TRUE, sound/S, max_distance, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, distance_multiplier = 1, repeat, muffled)
+/mob/proc/playsound_local(atom/turf_source, soundin, vol as num, vary, frequency, falloff_exponent = SOUND_FALLOFF_EXPONENT, channel, pressure_affected = TRUE, sound/S, max_distance, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, distance_multiplier = 1, repeat, muffled, datum/acoustic_room_profile/acoustic_room, acoustic_room_gain = 1)
+
 	if(!client || !can_hear())
 		return FALSE
 
@@ -131,7 +150,7 @@
 			falloff_exponent *= 1.5
 		else
 			falloff_exponent = SOUND_FALLOFF_EXPONENT * 1.5
-		vol *= 0.75
+		vol *= acoustic_room_gain
 
 	var/vol2use = vol
 	if(client.prefs)
@@ -144,6 +163,9 @@
 	if(A)
 		if(A.soundenv != -1)
 			S.environment = A.soundenv
+
+	if(acoustic_room && !isnull(acoustic_room.sound_environment))
+		S.environment = acoustic_room.sound_environment
 
 	if(vary)
 		S.frequency = get_rand_frequency()

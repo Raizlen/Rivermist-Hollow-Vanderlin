@@ -362,6 +362,7 @@
 	. = ..()
 	unlock()
 	force_open()
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/door/attacked_by(obj/item/attacking_item, mob/living/user)
 	var/was_broken = obj_broken
@@ -379,6 +380,7 @@
 /obj/structure/door/atom_fix()
 	. = ..()
 	force_closed()
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/door/OnCrafted(dirin, user)
 	. = ..()
@@ -438,6 +440,7 @@
 	layer = OPEN_DOOR_LAYER
 	update_appearance(UPDATE_ICON_STATE)
 	switching_states = FALSE
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 	if(close_delay > 0)
 		addtimer(CALLBACK(src, PROC_REF(Close), silent), close_delay)
@@ -455,6 +458,7 @@
 	switching_states = FALSE
 	air_update_turf(TRUE)
 	SEND_SIGNAL(src, COMSIG_DOOR_OPENED, user)
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/door/proc/Close(silent = FALSE)
 	if(switching_states || !door_opened || obj_broken)
@@ -474,6 +478,7 @@
 	update_appearance(UPDATE_ICON_STATE)
 	switching_states = FALSE
 	air_update_turf(TRUE)
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/door/proc/force_closed()
 	switching_states = TRUE
@@ -485,6 +490,7 @@
 	update_appearance(UPDATE_ICON_STATE)
 	switching_states = FALSE
 	air_update_turf(TRUE)
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/door/proc/viewport_toggle(mob/user)
 	if(switching_states || door_opened)
@@ -499,6 +505,7 @@
 	windowed = FALSE
 	set_opacity(TRUE)
 	playsound(src, 'sound/foley/doors/windowup.ogg', 100)
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/door/get_mechanics_examine(mob/user)
 	. = ..()

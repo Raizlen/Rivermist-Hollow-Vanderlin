@@ -22,7 +22,7 @@
 	cartridge_wording = "ball"
 	var/rammed = FALSE
 	load_sound = 'sound/foley/nockarrow.ogg'
-	fire_sound = null // handled in shoot_live_shot()
+	fire_sound = 'modular_rmh/sound/combat/ranged/puffershot.ogg' // now we have a fucking sound for the fucking GUN, that wasn't hard was it?
 	equip_sound = 'sound/foley/gun_equip.ogg'
 	pickup_sound = 'sound/foley/gun_equip.ogg'
 	drop_sound = 'sound/foley/gun_drop.ogg'
@@ -81,7 +81,7 @@
 		return
 	if(wheellock && !wound)
 		return
-	playsound(src, 'sound/combat/Ranged/muskclick.ogg', 100, FALSE)
+	playsound(src, 'modular_rmh/sound/combat/ranged/flintlockdryfire.ogg', 100, FALSE)
 	cocked = FALSE
 	wound = FALSE
 	update_held_appearance()
@@ -96,9 +96,9 @@
 	if(cocked)
 		cocked = FALSE
 		to_chat(user, "<span class='warning'>I carefully de-cock \the [src].</span>")
-		playsound(src, 'sound/combat/Ranged/muskclick.ogg', 100, FALSE)
+		playsound(src, 'modular_rmh/sound/combat/ranged/flintlockdecocking.ogg', 100, FALSE)
 	else
-		playsound(src, 'sound/combat/Ranged/muskclick.ogg', 100, FALSE)
+		playsound(src, 'modular_rmh/sound/combat/ranged/flintlockcocking.ogg', 100, FALSE)
 		to_chat(user, "<span class='info'>I cock \the [src].</span>")
 		cocked = TRUE
 	update_held_appearance()
@@ -134,14 +134,14 @@
 			rod = null
 			ramrod_inserted = FALSE
 			to_chat(user, "<span class='info'>I remove the ramrod from \the [src].</span>")
-			playsound(src, 'sound/foley/struggle.ogg', 100, FALSE, -1)
+			playsound(src, 'modular_rmh/sound/combat/ranged/ramrod_out.ogg', 100, FALSE, -1)
 		else if(istype(H.get_active_held_item(), /obj/item/ramrod))
 			var/obj/item/ramrod/rrod = H.get_active_held_item()
 			rrod.forceMove(src)
 			rod = rrod
 			ramrod_inserted = TRUE
 			to_chat(user, "<span class='info'>I put \the [rrod] into \the [src].</span>")
-			playsound(src, 'sound/foley/struggle.ogg', 100, FALSE, -1)
+			playsound(src, 'modular_rmh/sound/combat/ranged/ramrod_in.ogg', 100, FALSE, -1)
 		update_held_appearance()
 
 /obj/item/gun/ballistic/revolver/grenadelauncher/pistol/process_fire(atom/target, mob/living/user, message = TRUE, list/modifiers, zone_override, bonus_spread = 0)
@@ -171,7 +171,7 @@
 			BB.bonus_accuracy += (GET_MOB_ATTRIBUTE_VALUE(user, STAT_PERCEPTION) - 8) //Also, increases bonus accuracy by 1, which cannot fall off due to distance.
 		BB.damage = BB.damage * damage_mult // 80 * 1.5 = 130 of damage.
 		BB.bonus_accuracy += (GET_MOB_SKILL_VALUE_OLD(user, /datum/attribute/skill/combat/firearms) * 3) //+3 accuracy per level in firearms
-	playsound(src, 'sound/combat/Ranged/muskclick.ogg', 100, FALSE)
+	playsound(src, 'modular_rmh/sound/combat/ranged/flintlockdryfire.ogg', 100, FALSE)
 	cocked = FALSE
 	rammed = FALSE
 	powdered = FALSE
@@ -209,9 +209,9 @@
 				to_chat(user, "<span class='warning'>I need to powder the [src] before I can ram it.</span>")
 				return
 			if(!rammed)
+				playsound(src, 'modular_rmh/sound/combat/ranged/flintlockramrod.ogg', 100, FALSE)
 				if(do_after(user, ramtime SECONDS, src))
 					to_chat(user, "<span class='info'>I ram \the [src].</span>")
-					playsound(src, 'sound/foley/nockarrow.ogg', 100, FALSE)
 					rammed = TRUE
 	else
 		// Check if the item used is a reagent container
@@ -286,6 +286,7 @@
 	icon = 'icons/roguetown/weapons/64/guns.dmi'
 	icon_state = "musket_uncocked_ramrod"
 	item_state = "musket"
+	fire_sound = 'modular_rmh/sound/combat/ranged/musketshot.ogg' // NOW THEY ARE FUCKING DISTINCT WOOOO
 	bigboy = TRUE
 	recoil = 10
 	randomspread = 2
@@ -406,6 +407,7 @@
 
 /obj/item/gun/ballistic/revolver/grenadelauncher/pistol/musket/attack_self_secondary(mob/user, list/modifiers)
 	if(bayonet)
+		playsound(src, 'modular_rmh/sound/combat/ranged/detachbayonet.ogg', 100, FALSE, -1)
 		if(do_after(user, 2 SECONDS, src))
 			user.put_in_hands(bayonet)
 			bayonet_affixed = FALSE
@@ -420,7 +422,6 @@
 			force -= bayonet.force
 			bayonet = null
 			to_chat(user, span_info("I remove the bayonet from \the [src]."))
-			playsound(src, 'sound/foley/struggle.ogg', 100, FALSE, -1)
 		update_held_appearance()
 	..()
 
@@ -436,6 +437,7 @@
 			if(bayonet)
 				to_chat(user, span_warning("\The [src] already has a bayonet."))
 				return
+			playsound(src, 'modular_rmh/sound/combat/ranged/attachbayonet.ogg', 100, FALSE, -1)
 			if(do_after(user, ramtime SECONDS, src) && !bayonet && H.get_active_held_item() == I)
 				var/obj/item/weapon/knife/dagger/bayonet/attached_bayonet = I
 				attached_bayonet.forceMove(src)
@@ -449,7 +451,6 @@
 				armor_penetration = 5
 				force += bayonet.force
 				to_chat(user, span_info("I affix the bayonet to \the [src]."))
-				playsound(src, 'sound/foley/struggle.ogg', 100, FALSE, -1)
 			update_held_appearance()
 	..()
 

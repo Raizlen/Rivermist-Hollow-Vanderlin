@@ -162,6 +162,7 @@
 	climbable = TRUE
 	update_appearance(UPDATE_ICON_STATE)
 	air_update_turf(TRUE)
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/window/proc/close_up(mob/user)
 	if(user)
@@ -170,6 +171,7 @@
 	climbable = FALSE
 	update_appearance(UPDATE_ICON_STATE)
 	air_update_turf(TRUE)
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/window/CanAllowThrough(atom/movable/mover, turf/target)
 	. = ..()
@@ -205,6 +207,7 @@
 	climbable = TRUE
 	opacity = FALSE
 	update_appearance(UPDATE_ICON_STATE)
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/window/attackby(obj/item/W, mob/user, list/modifiers)
 	return ..()
@@ -235,9 +238,11 @@
 	..()
 	update_appearance(UPDATE_ICON_STATE)
 	air_update_turf(TRUE)
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
 
 /obj/structure/window/atom_fix()
 	. = ..()
 	climbable = initial(climbable)
 	update_appearance(UPDATE_ICON_STATE)
 	air_update_turf(TRUE)
+	GLOB.acoustic_system?.m2_invalidate_geometry(get_turf(src))
