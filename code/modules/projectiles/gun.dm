@@ -45,6 +45,16 @@
 	AddElement(/datum/element/update_icon_updates_onmob)
 
 /obj/item/gun/Destroy()
+	// Release the reserved acoustic-tail channel before this gun is deleted.
+	if(acoustic_tail_timer)
+		deltimer(acoustic_tail_timer)
+		acoustic_tail_timer = null
+	if(acoustic_tail_channel)
+		SSsounds.free_sound_channel(acoustic_tail_channel)
+		acoustic_tail_channel = null
+	acoustic_firing_casing = null
+	acoustic_firing_casing_type = null
+	acoustic_firing_soundbank_type = null
 	if(chambered) //Not all guns are chambered (EMP'ed energy guns etc)
 		QDEL_NULL(chambered)
 	return ..()
@@ -73,7 +83,12 @@
 	if(recoil)
 		shake_camera(user, recoil + 1, recoil)
 
-	playsound(user, fire_sound, fire_sound_volume, vary_fire_sound)
+	// The report and its ammunition-owned reflection tail are separate events.
+	playsound(user, fire_sound, fire_sound_volume, vary_fire_sound, acoustic_profile = /datum/acoustic_event_profile/weapon_report)
+	play_fire_sound_tail(get_turf(src), FALSE, acoustic_firing_casing || chambered, acoustic_firing_casing_type)
+	acoustic_firing_casing = null
+	acoustic_firing_casing_type = null
+	acoustic_firing_soundbank_type = null
 	if(message)
 		user.visible_message("<span class='danger'>[user] shoots [src]!</span>", \
 						"<span class='danger'>I shoot [src]!</span>", \
@@ -134,7 +149,15 @@
 				return
 		sprd = round((rand() - 0.5) * DUALWIELD_PENALTY_EXTRA_MULTIPLIER * (randomized_gun_spread + randomized_bonus_spread))
 		before_firing(target,user)
+		// Capture the exact casing before fire_casing() consumes its projectile and
+		// before process_chamber() can replace or eject the chambered round.
+		acoustic_firing_casing = chambered
+		acoustic_firing_casing_type = "[chambered.type]"
+		acoustic_firing_soundbank_type = chambered.acoustic_soundbank
 		if(!chambered.fire_casing(target, user, modifiers, , FALSE, zone_override, sprd, src))
+			acoustic_firing_casing = null
+			acoustic_firing_casing_type = null
+			acoustic_firing_soundbank_type = null
 			shoot_with_empty_chamber(user)
 			return
 		else

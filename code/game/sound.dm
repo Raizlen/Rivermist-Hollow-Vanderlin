@@ -1,3 +1,4 @@
+
 /client
 	var/list/played_loops = list() //uses dlink to link to the sound
 
@@ -19,9 +20,10 @@
  * * excluded_listeners - Mobs that do not hear this sound.
  */
 
-/proc/playsound(atom/source, soundin, vol as num, vary, extrarange as num, falloff_exponent = SOUND_FALLOFF_EXPONENT, frequency = null, channel, pressure_affected = FALSE, ignore_walls = TRUE, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, soundping = FALSE, repeat, list/excluded_listeners, acoustic_profile)
+/proc/playsound(atom/source, soundin, vol as num, vary, extrarange as num, falloff_exponent = SOUND_FALLOFF_EXPONENT, frequency = null, channel, pressure_affected = FALSE, ignore_walls = TRUE, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, soundping = FALSE, repeat, list/excluded_listeners, acoustic_profile, list/acoustic_delivery_stats)
 	if(isarea(source))
 		CRASH("playsound(): source is an area")
+
 	if(length(GLOB.sense_relay_mobs) && (source in GLOB.sense_relay_mobs))
 		var/atom/movable/relay_source = source
 		source = relay_source.get_voice_anchor(soundin)
@@ -30,95 +32,230 @@
 	if(!turf_source)
 		return
 
-	var/static/datum/acoustic_system/acoustic_system = new
+	var/datum/acoustic_system/acoustics = GLOB.acoustic_system
+	var/datum/acoustic_event_profile/resolved_profile = acoustics.resolve_event_profile(acoustic_profile)
 
-	var/datum/acoustic_event_profile/resolved_acoustic_profile
-	resolved_acoustic_profile = acoustic_system.resolve_event_profile(acoustic_profile)
-
-// Full-propagation events remain on the native dispatcher until M2.
-// Do not silently pretend they have graph propagation.
-	if(resolved_acoustic_profile && resolved_acoustic_profile.use_full_propagation)
-		resolved_acoustic_profile = null
-
-	var/datum/acoustic_room_profile/source_room_profile
-	var/acoustic_room_gain = 1
-
-	if(resolved_acoustic_profile)
-		source_room_profile = acoustic_system.get_room_profile(turf_source)
-		acoustic_room_gain = acoustic_system.get_direct_room_gain(turf_source, resolved_acoustic_profile)
-
-	if(vol < SOUND_AUDIBLE_VOLUME_MIN) // never let sound go below SOUND_AUDIBLE_VOLUME_MIN or bad things will happen
+	if(vol < SOUND_AUDIBLE_VOLUME_MIN)
 		return
 
-	//allocate a channel if necessary now so its the same for everyone
-	channel = channel || SSsounds.random_available_channel()
-
-	// Looping through the player list has the added bonus of working for mobs inside containers
+	// Resolve the sound once. Each listener receives a clone because
+	// playsound_local() mutates its sound datum.
 	var/sound/S = soundin
 	if(!istype(S))
 		S = sound(get_sfx(soundin))
+
 	if(!istype(S))
 		CRASH("playsound(): sound is still a list after get_sfx")
 
-	var/maxdistance = SOUND_RANGE + extrarange
-	var/source_z = turf_source.z
+	channel = channel || SSsounds.random_available_channel()
+
 	if(vary && !frequency)
-		frequency = get_rand_frequency() // skips us having to do it per-sound later. should just make this a macro tbh
+		frequency = get_rand_frequency()
 
-	var/list/listeners
+	var/maxdistance = SOUND_RANGE + extrarange
+	if(resolved_profile)
+		maxdistance *= resolved_profile.range_multiplier
 
-	var/turf/above_turf = GET_TURF_ABOVE(turf_source)
-	var/turf/below_turf = GET_TURF_BELOW(turf_source)
-
-	var/audible_distance = CALCULATE_MAX_SOUND_AUDIBLE_DISTANCE(vol, maxdistance, falloff_distance, max(falloff_exponent, 1))
+	var/propagation_volume = vol
+	if(resolved_profile && resolved_profile.propagation_reference_volume > 0)
+		propagation_volume = resolved_profile.propagation_reference_volume
+	var/audible_distance = CALCULATE_MAX_SOUND_AUDIBLE_DISTANCE(propagation_volume, maxdistance, falloff_distance, max(falloff_exponent, 1))
+	if(acoustic_delivery_stats)
+		acoustic_delivery_stats.Cut()
+		acoustic_delivery_stats["candidate_listeners"] = 0
+		acoustic_delivery_stats["submitted_listeners"] = 0
+		acoustic_delivery_stats["audible_distance"] = audible_distance
 
 	if(soundping)
 		ping_sound(source)
 
+	var/datum/acoustic_room_profile/source_room_profile = null
+	var/acoustic_room_gain = 1
 
-	if(ignore_walls)
-		listeners = get_hearers_in_range(audible_distance, turf_source, RECURSIVE_CONTENTS_CLIENT_MOBS)
-		if(above_turf && istransparentturf(above_turf))
-			listeners += get_hearers_in_range(audible_distance, above_turf, RECURSIVE_CONTENTS_CLIENT_MOBS)
+	if(resolved_profile)
+		source_room_profile = acoustics.get_room_profile(turf_source)
+		acoustic_room_gain = acoustics.get_direct_room_gain(turf_source, resolved_profile)
 
-		if(below_turf && istransparentturf(turf_source))
-			listeners += get_hearers_in_range(audible_distance, below_turf, RECURSIVE_CONTENTS_CLIENT_MOBS)
+	var/list/listeners = list()
+	var/list/full_transmission_map
+	var/list/full_distance_map
 
-	else //these sounds don't carry through walls
-		listeners = get_hearers_in_view(audible_distance, turf_source, RECURSIVE_CONTENTS_CLIENT_MOBS)
+	if(resolved_profile && resolved_profile.pipeline == ACOUSTIC_PIPELINE_FULL)
+		/*
+		 * Full propagation.
+		 *
+		 * The graph search decides which turfs are acoustically reachable.
+		 * Candidate mobs are gathered from the world player list and retained
+		 * only when their sense-anchor turf has a settled route.
+		 */
+		full_distance_map = list()
+		full_transmission_map = acoustics.m2_get_full_transmission_map(turf_source, audible_distance, resolved_profile, full_distance_map)
 
-		if(above_turf && istransparentturf(above_turf))
-			listeners += get_hearers_in_view(audible_distance, above_turf, RECURSIVE_CONTENTS_CLIENT_MOBS)
+		if(full_transmission_map)
+			for(var/mob/listening_mob as anything in GLOB.player_list)
+				if(!listening_mob || QDELETED(listening_mob) || !listening_mob.client)
+					continue
 
-		if(below_turf && istransparentturf(turf_source))
-			listeners += get_hearers_in_view(audible_distance, below_turf, RECURSIVE_CONTENTS_CLIENT_MOBS)
-		for(var/mob/listening_ghost as anything in SSmobs.dead_players_by_zlevel[source_z])
-			if(get_dist(listening_ghost, turf_source) <= audible_distance)
-				listeners += listening_ghost
+				if(excluded_listeners && (listening_mob in excluded_listeners))
+					continue
 
+				var/turf/listener_turf = get_turf(listening_mob.get_sense_anchor())
+				if(!listener_turf)
+					continue
+
+				if(isnull(full_transmission_map[listener_turf]))
+					continue
+
+				listeners |= listening_mob
+
+	else
+		/*
+		 * Direct/limited propagation.
+		 *
+		 * Keep Vanderlin's native candidate discovery. The acoustic direct
+		 * ray then attenuates each candidate according to the route geometry.
+		 */
+		var/turf/above_turf = GET_TURF_ABOVE(turf_source)
+		var/turf/below_turf = GET_TURF_BELOW(turf_source)
+
+		if(ignore_walls)
+			listeners = get_hearers_in_range(audible_distance, turf_source, RECURSIVE_CONTENTS_CLIENT_MOBS)
+
+			if(above_turf && istransparentturf(above_turf))
+				listeners |= get_hearers_in_range(audible_distance, above_turf, RECURSIVE_CONTENTS_CLIENT_MOBS)
+
+			if(below_turf && istransparentturf(turf_source))
+				listeners |= get_hearers_in_range(audible_distance, below_turf, RECURSIVE_CONTENTS_CLIENT_MOBS)
+
+		else
+			listeners = get_hearers_in_view(audible_distance, turf_source, RECURSIVE_CONTENTS_CLIENT_MOBS)
+
+			if(above_turf && istransparentturf(above_turf))
+				listeners |= get_hearers_in_view(audible_distance, above_turf, RECURSIVE_CONTENTS_CLIENT_MOBS)
+
+			if(below_turf && istransparentturf(turf_source))
+				listeners |= get_hearers_in_view(audible_distance, below_turf, RECURSIVE_CONTENTS_CLIENT_MOBS)
+
+			for(var/mob/listening_ghost as anything in SSmobs.dead_players_by_zlevel[turf_source.z])
+				if(get_dist(listening_ghost, turf_source) <= audible_distance)
+					listeners |= listening_ghost
+
+		// Direct events do not cross Z-levels through global Z-web membership.
+		// Their vertical candidate discovery remains the native local transparent
+		// turf check above.
+
+	// Sense relays are separate from ordinary player-list discovery.
 	if(length(GLOB.sense_relay_mobs))
 		for(var/mob/relay_mob as anything in GLOB.sense_relay_mobs)
 			if(QDELETED(relay_mob))
 				GLOB.sense_relay_mobs -= relay_mob
 				continue
-			var/turf/anchor_turf = get_turf(relay_mob.get_sense_anchor())
-			if(!anchor_turf || anchor_turf.z != source_z || get_dist(anchor_turf, turf_source) > audible_distance)
-				continue
-			listeners |= relay_mob
 
-	// Pocket rooms share allocator space, but not an acoustic space. Resolve the source once and
-	// filter only pocket-origin sounds, leaving the overwhelmingly common world sound path unchanged.
+			var/turf/relay_turf = get_turf(relay_mob.get_sense_anchor())
+			if(!relay_turf)
+				continue
+
+			if(resolved_profile && resolved_profile.pipeline == ACOUSTIC_PIPELINE_FULL)
+				if(full_transmission_map && !isnull(full_transmission_map[relay_turf]))
+					listeners |= relay_mob
+			else if(relay_turf.z == turf_source.z && get_dist(relay_turf, turf_source) <= audible_distance)
+				listeners |= relay_mob
+
+	// Pocket dimensions share allocator space but are not acoustically joined.
 	var/area/source_area = get_area(turf_source)
 	if(istype(source_area, /area/pocket_dimension))
 		var/datum/pocket_dimension/source_pocket = get_pocket_dimension_at(turf_source)
 		if(source_pocket)
 			filter_pocket_sound_listeners(source_pocket, listeners)
 
-	for(var/mob/listening_mob in listeners)//had nulls sneak in here, hence the typecheck
+	for(var/mob/listening_mob in listeners)
+		if(!listening_mob || QDELETED(listening_mob))
+			continue
+
 		if(excluded_listeners && (listening_mob in excluded_listeners))
 			continue
-		listening_mob.playsound_local(turf_source, soundin, vol, vary, frequency, falloff_exponent, channel, pressure_affected, S, max_distance = maxdistance, falloff_distance = falloff_distance, repeat = repeat, acoustic_room = source_room_profile, acoustic_room_gain = acoustic_room_gain)
 
+		var/listener_gain = acoustic_room_gain
+		var/listener_distance = null
+		var/list/listener_transmission
+
+		if(resolved_profile && resolved_profile.pipeline == ACOUSTIC_PIPELINE_FULL)
+			var/turf/listener_turf = get_turf(listening_mob.get_sense_anchor())
+			if(!listener_turf)
+				continue
+
+			listener_transmission = full_transmission_map ? full_transmission_map[listener_turf] : null
+			var/route_distance = full_distance_map ? full_distance_map[listener_turf] : null
+
+			if(!islist(listener_transmission) || isnull(route_distance))
+				continue
+
+			listener_gain *= acoustics.m2_get_event_gain(listener_transmission, resolved_profile)
+			listener_distance = route_distance
+
+		else if(resolved_profile)
+			var/turf/listener_turf = get_turf(listening_mob.get_sense_anchor())
+			if(!listener_turf)
+				continue
+
+			var/list/distance_out = list()
+			listener_transmission = acoustics.m2_direct_transmission(turf_source, listener_turf, resolved_profile, distance_out)
+
+			if(!islist(listener_transmission))
+				continue
+
+			var/direct_gain = acoustics.m2_get_event_gain(listener_transmission, resolved_profile)
+			listener_gain *= direct_gain
+
+			if(length(distance_out))
+				listener_distance = distance_out[1]
+
+		// Conditional variants are evaluated per listener because listeners can
+		// hear the same event through different routes. Precedence is occlusion,
+		// source environment, then distance tier.
+		var/selected_sample = null
+		var/tier_gain = 1
+		if(resolved_profile && islist(listener_transmission))
+			var/transmission_quality = acoustics.m2_get_weighted_quality(listener_transmission, resolved_profile)
+			if(resolved_profile.occluded_sound && transmission_quality <= resolved_profile.occlusion_threshold)
+				selected_sample = resolved_profile.occluded_sound
+
+		if(!selected_sample && resolved_profile && source_room_profile)
+			if(source_room_profile.is_outdoor && resolved_profile.outdoor_sound)
+				selected_sample = resolved_profile.outdoor_sound
+			else if(!source_room_profile.is_outdoor && resolved_profile.indoor_sound)
+				selected_sample = resolved_profile.indoor_sound
+
+		if(!selected_sample && resolved_profile && !isnull(listener_distance))
+			if(listener_distance <= resolved_profile.near_distance)
+				selected_sample = resolved_profile.near_sound
+				tier_gain = resolved_profile.near_level_gain
+			else if(listener_distance <= resolved_profile.mid_distance)
+				selected_sample = resolved_profile.mid_sound
+				tier_gain = resolved_profile.mid_level_gain
+			else
+				selected_sample = resolved_profile.far_sound
+				tier_gain = resolved_profile.far_level_gain
+
+		var/sound/source_sound = S
+		if(selected_sample)
+			var/sound/variant_sound
+			if(istype(selected_sample, /sound))
+				variant_sound = selected_sample
+			else
+				variant_sound = sound(get_sfx(selected_sample))
+			if(istype(variant_sound))
+				source_sound = variant_sound
+
+		listener_gain *= tier_gain
+		var/sound/listener_sound = acoustics.clone_sound(source_sound)
+
+		var/local_playback_submitted = listening_mob.playsound_local(turf_source, soundin, vol * listener_gain, vary, frequency, falloff_exponent, channel, pressure_affected, listener_sound, max_distance = maxdistance, falloff_distance = falloff_distance, repeat = repeat, acoustic_room = source_room_profile, acoustic_room_gain = listener_gain, acoustic_distance = listener_distance)
+		if(local_playback_submitted && acoustic_delivery_stats)
+			acoustic_delivery_stats["submitted_listeners"]++
+
+	if(acoustic_delivery_stats)
+		acoustic_delivery_stats["candidate_listeners"] = length(listeners)
 	return listeners
 
 /proc/ping_sound(atom/A)
@@ -130,7 +267,7 @@
 	flick_overlay(I, GLOB.clients, 6)
 
 
-/mob/proc/playsound_local(atom/turf_source, soundin, vol as num, vary, frequency, falloff_exponent = SOUND_FALLOFF_EXPONENT, channel, pressure_affected = TRUE, sound/S, max_distance, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, distance_multiplier = 1, repeat, muffled, datum/acoustic_room_profile/acoustic_room, acoustic_room_gain = 1)
+/mob/proc/playsound_local(atom/turf_source, soundin, vol as num, vary, frequency, falloff_exponent = SOUND_FALLOFF_EXPONENT, channel, pressure_affected = TRUE, sound/S, max_distance, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, distance_multiplier = 1, repeat, muffled, datum/acoustic_room_profile/acoustic_room, acoustic_room_gain = 1, acoustic_distance = null)
 
 	if(!client || !can_hear())
 		return FALSE
@@ -177,9 +314,14 @@
 	if(isturf(turf_source))
 		var/turf/T = get_turf(get_sense_anchor())
 
-		//sound volume falloff_exponent with distance
-		distance = max(get_dist(T, turf_source) * distance_multiplier, 0)
+		// Use the acoustic route distance when supplied by the dispatcher.
+		// Otherwise preserve Vanderlin's native geometric distance.
+		if(isnull(acoustic_distance))
+			distance = max(get_dist(T, turf_source) * distance_multiplier, 0)
+		else
+			distance = max(acoustic_distance * distance_multiplier, 0)
 
+		//sound volume falloff_exponent with distance
 		if(max_distance && falloff_exponent) //If theres no max_distance we're not a 3D sound, so no falloff.
 			S.volume -= CALCULATE_SOUND_VOLUME(vol2use, distance, max_distance, falloff_distance, falloff_exponent)
 

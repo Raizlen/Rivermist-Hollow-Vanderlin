@@ -5,10 +5,6 @@
  * constants. They provide the shared vocabulary used by the acoustic model.
  */
 
-// Event routing pipelines.
-#define ACOUSTIC_PIPELINE_DIRECT "direct"
-#define ACOUSTIC_PIPELINE_FULL "full"
-
 // Room profile selection modes.
 #define ACOUSTIC_MODE_AUTO "AUTO"
 #define ACOUSTIC_MODE_OVERRIDE "OVERRIDE"

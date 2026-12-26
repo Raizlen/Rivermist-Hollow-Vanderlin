@@ -110,33 +110,41 @@ GLOBAL_LIST_EMPTY(explosions)
 	if(!silent)
 		var/frequency = get_rand_frequency()
 		if(islist(soundin))
-			var/list/shitty = soundin
-			soundin = pick(shitty)
-		var/sound/explosion_sound = sound(soundin)
-		var/sound/far_explosion_sound = sound(pick('sound/misc/explode/explosionfar (1).ogg','sound/misc/explode/explosionfar (2).ogg','sound/misc/explode/explosionfar (3).ogg'))
+			var/list/sound_choices = soundin
+			soundin = pick(sound_choices)
 
+		var/far_explosion_path = pick('sound/misc/explode/explosionfar (1).ogg', 'sound/misc/explode/explosionfar (2).ogg', 'sound/misc/explode/explosionfar (3).ogg')
+		var/datum/acoustic_event_profile/explosion/explosion_profile = new
+		explosion_profile.range_multiplier = 1
+		explosion_profile.near_distance = round(max_range + world.view - 2, 1)
+		explosion_profile.mid_distance = far_dist
+		explosion_profile.near_sound = soundin
+		explosion_profile.mid_sound = far_explosion_path
+		explosion_profile.far_sound = far_explosion_path
+		explosion_profile.near_level_gain = 1
+		explosion_profile.mid_level_gain = 0.8
+		explosion_profile.far_level_gain = 0.65
+
+		// One acoustic event is dispatched through the full topology pipeline.
+		// Distance-tier sample selection preserves the near/far explosion mix.
+		playsound(epicenter, soundin, 100, TRUE, max(far_dist - SOUND_RANGE, 0), frequency = frequency, acoustic_profile = explosion_profile)
+		qdel(explosion_profile)
+
+		// Camera shake remains a gameplay effect and retains the original Z-web
+		// eligibility and distance behavior; only audio delivery is centralized.
 		for(var/mob/M in GLOB.player_list)
-			// Double check for client
 			var/turf/M_turf = get_turf(M)
 			var/turf/E_turf = get_turf(epicenter)
-			if(is_in_zweb(M_turf.z,E_turf.z))
+			if(M_turf && E_turf && is_in_zweb(M_turf.z, E_turf.z))
 				var/dist = get_dist(M_turf, epicenter)
 				var/baseshakeamount
 				if(orig_max_distance - dist > 0)
-					baseshakeamount = sqrt((orig_max_distance - dist)*0.1)
-				// If inside the blast radius + world.view - 2
+					baseshakeamount = sqrt((orig_max_distance - dist) * 0.1)
 				if(dist <= round(max_range + world.view - 2, 1))
-					M.playsound_local(epicenter, null, 100, 1, frequency, S = explosion_sound)
 					if(baseshakeamount > 0)
 						shake_camera(M, 25, CLAMP(baseshakeamount, 0, 10))
-				// You hear a far explosion if you're outside the blast radius. Small bombs shouldn't be heard all over the station.
-				else if(dist <= far_dist)
-					var/far_volume = CLAMP(far_dist, 50, 100) // Volume is based on explosion size and dist
-					far_volume += (dist <= far_dist * 0.5 ? 50 : 0) // add 50 volume if the mob is pretty close to the explosion
-					far_volume = CLAMP(far_volume, 50, 100)
-					M.playsound_local(epicenter, null, far_volume, 1, frequency, S = far_explosion_sound)
-					if(baseshakeamount > 0)
-						shake_camera(M, 10, CLAMP(baseshakeamount*0.25, 0, 2.5))
+				else if(dist <= far_dist && baseshakeamount > 0)
+					shake_camera(M, 10, CLAMP(baseshakeamount * 0.25, 0, 2.5))
 			EX_PREPROCESS_CHECK_TICK
 
 	//postpone processing for a bit

@@ -280,7 +280,7 @@
 			var/volume = clamp(vol_by_damage() + 20, 0, 100)
 			if(suppressed)
 				volume = 5
-			playsound(src, hitsound_wall, volume, TRUE, -1)
+			playsound(src, hitsound_wall, volume, TRUE, -1, acoustic_profile = /datum/acoustic_event_profile/projectile_impact)
 		return BULLET_ACT_HIT
 
 	var/mob/living/L = target

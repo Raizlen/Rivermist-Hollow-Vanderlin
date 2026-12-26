@@ -1,98 +1,91 @@
 /*
- * Rimstation acoustic backport — Milestone 1
+ * Acoustic room profiles.
  *
- * Shared acoustic profile definitions.
- * Physical compartments, portals and graph propagation are M2.
+ * Room character and physical connectivity are separate concerns.
+ * A manual room profile changes acoustic character; it does not create
+ * or remove a physical connection between turfs.
+ *
+ * room_sound_tail is a semantic key. Ammunition-owned soundbanks decide
+ * whether they provide a sound for that key. A missing bank entry remains
+ * silent; there is no global soundtail fallback.
  */
 
 /area
-	/// Optional room profile. Defaults to the neutral acoustic profile.
+	/// Optional room profile path. Null uses the default profile.
 	var/acoustic_room_profile = /datum/acoustic_room_profile/default
 
+
 /turf
-	/// Optional room profile overriding the area's profile.
+	/// Optional turf-level profile overriding the area's profile.
 	var/acoustic_room_profile
 
+
 /datum/acoustic_room_profile
-	/// Optional BYOND sound environment override.
-	/// Null preserves the area's native soundenv.
+	/// BYOND sound environment override. Null preserves the area's soundenv.
 	var/sound_environment
 
 	/// Gain applied to events originating in this room.
 	var/room_level_gain = 1
 
-	/// Frequency transmission coefficients reserved for M2.
+	/// Whether this room is acoustically classified as an outdoor environment.
+	var/is_outdoor = FALSE
+
+	/// Frequency transmission coefficients.
 	var/low_band_transmission = 1
 	var/mid_band_transmission = 1
 	var/high_band_transmission = 1
 
-	/// Semantic room classification for future soundbank tail lookup.
+	/// Semantic key used by ammunition-owned soundbank tail resolution.
 	var/room_sound_tail
+
 
 /datum/acoustic_room_profile/default
 	room_level_gain = 1
+	room_sound_tail = "middle"
 
+
+/// General enclosed rooms. More specific map areas can override this profile.
 /datum/acoustic_room_profile/indoor
 	room_level_gain = 1.04
+	room_sound_tail = "indoors_small_close"
 
+
+/// Open natural environments; the matching soundbank entry is optional.
 /datum/acoustic_room_profile/outdoor
 	room_level_gain = 0.96
+	is_outdoor = TRUE
+	room_sound_tail = "noise_field_mid_end"
 
 
-/datum/acoustic_event_profile
-	/// TRUE identifies events that require full propagation.
-	var/use_full_propagation = FALSE
-
-	/// Relative event energy by frequency band.
-	var/low_band_weight = 0.30
-	var/mid_band_weight = 0.45
-	var/high_band_weight = 0.25
-
-	/// Minimum gain retained by the direct route.
-	var/transmission_gain_floor = 0
-
-	/// Additional source-room gain multiplier.
-	var/room_gain_multiplier = 1
-
-	/// Distance boundaries for later sample selection.
-	var/near_distance = 5
-	var/mid_distance = 12
-
-	/// Event-specific range scaling.
-	var/range_multiplier = 1
+/// Dense urban exterior ambience. Applied only where map area types identify it.
+/datum/acoustic_room_profile/urban_town
+	room_level_gain = 1
+	is_outdoor = TRUE
+	room_sound_tail = "urban_town_mid"
 
 
-/datum/acoustic_event_profile/world_sound
-	transmission_gain_floor = 0.10
+/// City-scale urban ambience. Available for explicit map assignment.
+/datum/acoustic_room_profile/urban_city
+	room_level_gain = 1
+	is_outdoor = TRUE
+	room_sound_tail = "urban_city_close"
 
-/datum/acoustic_event_profile/item_interaction
-	low_band_weight = 0.25
-	mid_band_weight = 0.40
-	high_band_weight = 0.35
-	transmission_gain_floor = 0.08
 
-/datum/acoustic_event_profile/weapon_handling
-	low_band_weight = 0.30
-	mid_band_weight = 0.42
-	high_band_weight = 0.28
+/// Large enclosed spaces. Requires explicit map assignment; area size is not inferred.
+/datum/acoustic_room_profile/large
+	room_level_gain = 1
+	room_sound_tail = "indoors_large_close"
 
-/datum/acoustic_event_profile/weapon_report
-	use_full_propagation = TRUE
-	low_band_weight = 0.38
-	mid_band_weight = 0.42
-	high_band_weight = 0.20
-	range_multiplier = 1.5
 
-/datum/acoustic_event_profile/weapon_tail
-	use_full_propagation = TRUE
-	low_band_weight = 0.22
-	mid_band_weight = 0.38
-	high_band_weight = 0.40
-	range_multiplier = 1.5
+/// Highly reflective spaces. Requires explicit map assignment.
+/datum/acoustic_room_profile/reflective
+	room_sound_tail = "reflection_sniper"
 
-/datum/acoustic_event_profile/explosion
-	use_full_propagation = TRUE
-	low_band_weight = 0.45
-	mid_band_weight = 0.40
-	high_band_weight = 0.15
-	range_multiplier = 1.5
+
+/// Retained semantic classes for future banks; no supplied asset is assumed.
+/datum/acoustic_room_profile/tunnel
+	room_sound_tail = "tunnel"
+
+
+/datum/acoustic_room_profile/dull
+	room_sound_tail = "dull"

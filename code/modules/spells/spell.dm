@@ -626,7 +626,7 @@
 
 		if((spell_type == SPELL_MIRACLE) && HAS_TRAIT(cast_on, TRAIT_SILVER_BLESSED) && !(spell_flags & SPELL_PSYDON))
 			cast_on.visible_message(span_info("[cast_on] stirs for a moment, the miracle dissipates."), span_notice("A dull warmth swells in your heart, only to fade as quickly as it arrived."))
-			playsound(cast_on, 'sound/magic/PSY.ogg', 100, FALSE, -1)
+			playsound(cast_on, 'sound/magic/PSY.ogg', 100, FALSE, -1, acoustic_profile = /datum/acoustic_event_profile/magic)
 			owner.playsound_local(owner, 'sound/magic/PSY.ogg', 100, FALSE, -1)
 			return sig_return | SPELL_CANCEL_CAST
 
@@ -717,7 +717,7 @@
 	invocation(invoker)
 
 	if(sound)
-		playsound(owner, sound, 50, TRUE)
+		playsound(owner, sound, 50, TRUE, acoustic_profile = /datum/acoustic_event_profile/magic)
 
 /// The invocation that accompanies the spell, called from spell_feedback() before cast().
 /datum/action/cooldown/spell/proc/invocation(mob/living/invoker)
@@ -750,7 +750,7 @@
 		owner.add_movespeed_modifier(MOVESPEED_ID_SPELL_CASTING, override = TRUE, multiplicative_slowdown = charge_slowdown)
 
 	if(charge_sound_instance)
-		playsound(owner, charge_sound_instance, 50, FALSE, channel = CHANNEL_CHARGED_SPELL)
+		playsound(owner, charge_sound_instance, 50, FALSE, channel = CHANNEL_CHARGED_SPELL, acoustic_profile = /datum/acoustic_event_profile/magic)
 
 	if(has_visual_effects)
 		var/mob/living/caster = owner

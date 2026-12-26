@@ -8,6 +8,10 @@
 	w_class = WEIGHT_CLASS_TINY
 
 	var/fire_sound = null						//What sound should play when this ammo is fired
+	/// Optional ammunition-owned acoustic tail bank. Null intentionally means no tail.
+	var/acoustic_soundbank = null
+	/// Optional bank used when this ammunition is fired while suppressed. No fallback is performed.
+	var/acoustic_soundbank_suppressed = null
 	var/caliber = null							//Which kind of guns it can be loaded into
 	var/projectile_type = null					//The bullet type to create when New() is called
 	var/obj/projectile/BB = null 			//The loaded bullet
